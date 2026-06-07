@@ -1,0 +1,60 @@
+# Prometheus Configuration
+# Hotel Booking System Monitoring
+
+global:
+  scrape_interval: 15s          # Scrape interval
+  evaluation_interval: 15s      # Rule evaluation interval
+  external_labels:
+    monitor: 'hotel-booking-system'
+
+# Alerting configuration
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: []
+
+# Load rules once and periodically evaluate them
+rule_files:
+  # - "alert_rules.yml"
+
+# Scrape configurations
+scrape_configs:
+  # Prometheus itself
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Backend API
+  - job_name: 'backend'
+    metrics_path: '/metrics'
+    scrape_interval: 15s
+    scrape_timeout: 10s
+    static_configs:
+      - targets: ['backend:5000']
+        labels:
+          service: 'api'
+          environment: 'production'
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+      - source_labels: [__scheme__]
+        target_label: scheme
+
+  # Node Exporter (System Metrics) - Optional
+  - job_name: 'node-exporter'
+    static_configs:
+      - targets: ['localhost:9100']
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: 'node_(network|netstat|sockstat|tcp|udp|pressure).*'
+        action: drop
+
+  # PostgreSQL Exporter - Optional
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['db:5432']
+    metrics_path: '/metrics'
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: instance
+        replacement: 'host-machine'
