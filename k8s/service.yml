@@ -1,0 +1,113 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: hotel-booking-backend
+  namespace: hotel-booking
+  labels:
+    app: hotel-booking
+    tier: backend
+  annotations:
+    service.alpha.kubernetes.io/app-protocols: '{"http":"HTTP"}'
+spec:
+  type: ClusterIP
+  selector:
+    app: hotel-booking
+    tier: backend
+  
+  ports:
+    - name: http
+      port: 5000
+      targetPort: 5000
+      protocol: TCP
+    - name: metrics
+      port: 9090
+      targetPort: 9090
+      protocol: TCP
+  
+  sessionAffinity: None
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 10800
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hotel-booking-frontend
+  namespace: hotel-booking
+  labels:
+    app: hotel-booking
+    tier: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: hotel-booking
+    tier: frontend
+  
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+      protocol: TCP
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hotel-booking-api
+  namespace: hotel-booking
+  labels:
+    app: hotel-booking
+    tier: api-gateway
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+spec:
+  type: LoadBalancer
+  selector:
+    app: hotel-booking
+    tier: backend
+  
+  ports:
+    - name: http
+      port: 80
+      targetPort: 5000
+      protocol: TCP
+    - name: https
+      port: 443
+      targetPort: 5000
+      protocol: TCP
+  
+  loadBalancerIP: null
+  loadBalancerSourceRanges: []
+  externalTrafficPolicy: Local
+  sessionAffinity: ClientIP
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hotel-booking-web
+  namespace: hotel-booking
+  labels:
+    app: hotel-booking
+    tier: web-gateway
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+spec:
+  type: LoadBalancer
+  selector:
+    app: hotel-booking
+    tier: frontend
+  
+  ports:
+    - name: http
+      port: 80
+      targetPort: 3000
+      protocol: TCP
+    - name: https
+      port: 443
+      targetPort: 3000
+      protocol: TCP
+  
+  externalTrafficPolicy: Local
+  sessionAffinity: ClientIP

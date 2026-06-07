@@ -1,0 +1,356 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hotel-booking-backend
+  namespace: hotel-booking
+  labels:
+    app: hotel-booking
+    tier: backend
+    version: v1
+  annotations:
+    description: "Hotel Booking System Backend API"
+    managed-by: "Kubernetes"
+spec:
+  # Rolling Update Strategy: Zero-Downtime Deployment
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1              # Allow 1 extra pod during update
+      maxUnavailable: 0        # Keep all pods available (zero downtime)
+  
+  # Replica Configuration
+  replicas: 3                  # Run 3 backend instances
+  
+  # Pod Selection
+  selector:
+    matchLabels:
+      app: hotel-booking
+      tier: backend
+  
+  # Deployment Template
+  template:
+    metadata:
+      labels:
+        app: hotel-booking
+        tier: backend
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "5000"
+        prometheus.io/path: "/metrics"
+    
+    spec:
+      # Pod disruption budget for high availability
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - hotel-booking
+                topologyKey: kubernetes.io/hostname
+      
+      # Service Account
+      serviceAccountName: hotel-booking
+      
+      # Init Containers for dependencies
+      initContainers:
+        - name: wait-for-db
+          image: busybox:1.35
+          command: ['sh', '-c', 'until nc -z postgres.hotel-booking.svc.cluster.local 5432; do echo waiting for db; sleep 2; done']
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "10m"
+            limits:
+              memory: "64Mi"
+              cpu: "50m"
+      
+      # Containers
+      containers:
+        - name: backend
+          image: ghcr.io/your-org/hotel-booking-backend:latest
+          imagePullPolicy: IfNotPresent
+          
+          # Ports
+          ports:
+            - name: http
+              containerPort: 5000
+              protocol: TCP
+            - name: metrics
+              containerPort: 9090
+              protocol: TCP
+          
+          # Environment Variables
+          env:
+            # From ConfigMap
+            - name: NODE_ENV
+              valueFrom:
+                configMapKeyRef:
+                  name: hotel-booking-config
+                  key: NODE_ENV
+            
+            - name: PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: hotel-booking-config
+                  key: PORT
+            
+            - name: DB_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: hotel-booking-config
+                  key: DB_HOST
+            
+            - name: DB_PORT
+              valueFrom:
+                configMapKeyRef:
+                  name: hotel-booking-config
+                  key: DB_PORT
+            
+            - name: DB_NAME
+              valueFrom:
+                configMapKeyRef:
+                  name: hotel-booking-config
+                  key: DB_NAME
+            
+            - name: CORS_ORIGIN
+              valueFrom:
+                configMapKeyRef:
+                  name: hotel-booking-config
+                  key: CORS_ORIGIN
+            
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: hotel-booking-config
+                  key: LOG_LEVEL
+            
+            # From Secrets
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: hotel-booking-secrets
+                  key: DB_USER
+            
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: hotel-booking-secrets
+                  key: DB_PASSWORD
+            
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: hotel-booking-secrets
+                  key: JWT_SECRET
+            
+            # Pod metadata
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          
+          # Resource Limits and Requests
+          resources:
+            requests:
+              cpu: "100m"              # Minimum 0.1 CPU
+              memory: "256Mi"          # Minimum 256MB RAM
+            limits:
+              cpu: "500m"              # Maximum 0.5 CPU
+              memory: "512Mi"          # Maximum 512MB RAM
+          
+          # Liveness Probe (detects dead pods)
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 30    # Wait 30s before first check
+            periodSeconds: 10          # Check every 10s
+            timeoutSeconds: 5          # Timeout after 5s
+            failureThreshold: 3        # Restart after 3 failures
+          
+          # Readiness Probe (controls traffic routing)
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 10    # Wait 10s before first check
+            periodSeconds: 5           # Check every 5s
+            timeoutSeconds: 3          # Timeout after 3s
+            failureThreshold: 2        # Remove from service after 2 failures
+          
+          # Startup Probe (for slow-starting apps)
+          startupProbe:
+            httpGet:
+              path: /api/health
+              port: http
+              scheme: HTTP
+            initialDelaySeconds: 0
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 30       # Allow 30 * 10s = 300s startup time
+          
+          # Volume Mounts
+          volumeMounts:
+            - name: logs
+              mountPath: /var/log/app
+            - name: config
+              mountPath: /etc/app
+              readOnly: true
+          
+          # Lifecycle Hooks
+          lifecycle:
+            preStop:
+              exec:
+                # Graceful shutdown: wait for requests to complete
+                command: ["/bin/sh", "-c", "sleep 15"]
+            postStart:
+              exec:
+                command: ["/bin/sh", "-c", "echo 'Container started' > /var/log/app/startup.log"]
+          
+          # Security Context
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+      
+      # Pod-level Security Context
+      securityContext:
+        fsGroup: 1000
+      
+      # Volumes
+      volumes:
+        - name: logs
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: hotel-booking-config
+      
+      # Termination Grace Period (time for graceful shutdown)
+      terminationGracePeriodSeconds: 30
+      
+      # DNS Policy
+      dnsPolicy: ClusterFirst
+      
+      # Restart Policy
+      restartPolicy: Always
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hotel-booking-frontend
+  namespace: hotel-booking
+  labels:
+    app: hotel-booking
+    tier: frontend
+    version: v1
+spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  
+  replicas: 2
+  
+  selector:
+    matchLabels:
+      app: hotel-booking
+      tier: frontend
+  
+  template:
+    metadata:
+      labels:
+        app: hotel-booking
+        tier: frontend
+        version: v1
+    
+    spec:
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - hotel-booking
+                topologyKey: kubernetes.io/hostname
+      
+      containers:
+        - name: frontend
+          image: ghcr.io/your-org/hotel-booking-frontend:latest
+          imagePullPolicy: IfNotPresent
+          
+          ports:
+            - name: http
+              containerPort: 3000
+              protocol: TCP
+          
+          env:
+            - name: REACT_APP_API_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: hotel-booking-config
+                  key: REACT_APP_API_URL
+          
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              cpu: "200m"
+              memory: "256Mi"
+          
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 3
+          
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 2
+          
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          
+          lifecycle:
+            preStop:
+              exec:
+                command: ["/bin/sh", "-c", "sleep 10"]
+      
+      terminationGracePeriodSeconds: 20
