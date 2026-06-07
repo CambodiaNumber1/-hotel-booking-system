@@ -1,0 +1,30 @@
+# Hotel Booking System - Terraform Configuration Example
+
+# AWS Configuration
+aws_region  = "ap-southeast-1"
+environment = "dev"
+
+# EC2 Configuration
+instance_type    = "t2.micro"
+key_name         = "hotel-booking-key"
+root_volume_size = 20
+
+# Network Access Configuration
+# WARNING: Restrict these in production!
+# allowed_ssh_cidr = ["YOUR_OFFICE_IP/32"]
+# allowed_monitoring_cidr = ["YOUR_OFFICE_IP/32"]
+
+# For development, you can use:
+allowed_ssh_cidr        = ["0.0.0.0/0"]
+allowed_monitoring_cidr = ["0.0.0.0/0"]
+
+# Monitoring
+enable_detailed_monitoring = false
+
+# Tags
+tags = {
+  Project     = "HotelBookingSystem"
+  Environment = "development"
+  Team        = "DevOps"
+  CostCenter  = "Engineering"
+}
