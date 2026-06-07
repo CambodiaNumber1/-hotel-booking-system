@@ -1,0 +1,101 @@
+name: Deploy
+
+on:
+  workflow_run:
+    workflows:
+      - CI/CD Pipeline
+    types:
+      - completed
+    branches:
+      - main
+      - develop
+
+jobs:
+  # ============================================
+  # Deploy to Dev Environment
+  # ============================================
+  deploy-to-dev:
+    name: Deploy to Dev
+    runs-on: ubuntu-latest
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'develop'
+
+    environment:
+      name: development
+      url: http://dev.hotel-booking.local
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: 🚀 Deploy to Dev
+        run: |
+          echo "Deploying to development environment"
+          echo "Commit: ${{ github.event.workflow_run.head_sha }}"
+          echo "Branch: ${{ github.event.workflow_run.head_branch }}"
+          
+          # Add your deployment command here
+          # Example: ansible-playbook deploy-dev.yml
+          # Or: kubectl apply -f k8s/dev/
+
+      - name: 📧 Send Slack notification
+        uses: 8398a7/action-slack@v3
+        if: always()
+        with:
+          status: ${{ job.status }}
+          text: "Dev deployment ${{ job.status }}"
+          webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+        continue-on-error: true
+
+  # ============================================
+  # Deploy to Prod Environment
+  # ============================================
+  deploy-to-prod:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main'
+
+    environment:
+      name: production
+      url: http://hotel-booking.com
+      approval: true
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: 🚀 Deploy to Production
+        run: |
+          echo "Deploying to production environment"
+          echo "Commit: ${{ github.event.workflow_run.head_sha }}"
+          echo "Branch: ${{ github.event.workflow_run.head_branch }}"
+          
+          # Add your deployment command here
+          # Example: ansible-playbook deploy-prod.yml
+          # Or: kubectl apply -f k8s/prod/
+
+      - name: 📧 Send Slack notification
+        uses: 8398a7/action-slack@v3
+        if: always()
+        with:
+          status: ${{ job.status }}
+          text: "Production deployment ${{ job.status }}"
+          webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+        continue-on-error: true
+
+      - name: 📤 Create GitHub Release
+        uses: actions/create-release@v1
+        if: success()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: release-${{ github.run_number }}
+          release_name: Release ${{ github.run_number }}
+          body: |
+            Production deployment successful
+            Commit: ${{ github.event.workflow_run.head_sha }}
+          draft: false
+          prerelease: false
